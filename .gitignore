@@ -22,3 +22,8 @@ htmlcov/
 .env
 
 .DS_Store
+tp2-biblioteca/biblioteca.db
+*.db
+tp2-biblioteca/.venv/
+**/__pycache__/
+.pytest_cache/
