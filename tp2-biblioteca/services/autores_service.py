@@ -1,23 +1,21 @@
 from fastapi import HTTPException, status
-from sqlmodel import Session, select
+from sqlmodel import Session
 
 from models import Autor, AutorCreate, AutorUpdate
+from repositories import autores_repository
 
 
 def crear_autor(session: Session, data: AutorCreate) -> Autor:
     autor = Autor.model_validate(data)
-    session.add(autor)
-    session.commit()
-    session.refresh(autor)
-    return autor
+    return autores_repository.guardar(session, autor)
 
 
 def listar_autores(session: Session) -> list[Autor]:
-    return list(session.exec(select(Autor)).all())
+    return autores_repository.listar(session)
 
 
 def obtener_autor_o_404(session: Session, autor_id: int) -> Autor:
-    autor = session.get(Autor, autor_id)
+    autor = autores_repository.obtener_por_id(session, autor_id)
     if not autor:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -31,13 +29,9 @@ def actualizar_autor(session: Session, autor_id: int, data: AutorUpdate) -> Auto
     cambios = data.model_dump(exclude_unset=True)
     for campo, valor in cambios.items():
         setattr(autor, campo, valor)
-    session.add(autor)
-    session.commit()
-    session.refresh(autor)
-    return autor
+    return autores_repository.guardar(session, autor)
 
 
 def eliminar_autor(session: Session, autor_id: int) -> None:
     autor = obtener_autor_o_404(session, autor_id)
-    session.delete(autor)
-    session.commit()
+    autores_repository.eliminar(session, autor)

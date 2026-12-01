@@ -1,32 +1,28 @@
 from typing import Optional
 from fastapi import HTTPException, status
-from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, select
+from sqlmodel import Session
 
 from models import Prestamo, Socio, SocioCreate, SocioUpdate
+from repositories import prestamos_repository, socios_repository
 
 
 def crear_socio(session: Session, data: SocioCreate) -> Socio:
-    socio = Socio.model_validate(data)
-    session.add(socio)
-    try:
-        session.commit()
-    except IntegrityError:
-        session.rollback()
+    # Regla 8: email duplicado -> 409
+    if socios_repository.buscar_por_email(session, data.email):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Ya existe un socio con ese email",
         )
-    session.refresh(socio)
-    return socio
+    socio = Socio.model_validate(data)
+    return socios_repository.guardar(session, socio)
 
 
 def listar_socios(session: Session) -> list[Socio]:
-    return list(session.exec(select(Socio)).all())
+    return socios_repository.listar(session)
 
 
 def obtener_socio_o_404(session: Session, socio_id: int) -> Socio:
-    socio = session.get(Socio, socio_id)
+    socio = socios_repository.obtener_por_id(session, socio_id)
     if not socio:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -37,35 +33,29 @@ def obtener_socio_o_404(session: Session, socio_id: int) -> Socio:
 
 def actualizar_socio(session: Session, socio_id: int, data: SocioUpdate) -> Socio:
     socio = obtener_socio_o_404(session, socio_id)
+
+    # Regla 8: si cambia el email, no puede ser el de otro socio
+    if data.email is not None:
+        otro_socio = socios_repository.buscar_por_email(session, data.email)
+        if otro_socio and otro_socio.id != socio_id:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Ya existe un socio con ese email",
+            )
+
     cambios = data.model_dump(exclude_unset=True)
     for campo, valor in cambios.items():
         setattr(socio, campo, valor)
-    session.add(socio)
-    try:
-        session.commit()
-    except IntegrityError:
-        session.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Ya existe un socio con ese email",
-        )
-    session.refresh(socio)
-    return socio
+    return socios_repository.guardar(session, socio)
 
 
 def eliminar_socio(session: Session, socio_id: int) -> None:
     socio = obtener_socio_o_404(session, socio_id)
-    session.delete(socio)
-    session.commit()
+    socios_repository.eliminar(session, socio)
 
 
 def listar_prestamos_socio(
     session: Session, socio_id: int, activos: Optional[bool] = None
 ) -> list[Prestamo]:
     obtener_socio_o_404(session, socio_id)
-    query = select(Prestamo).where(Prestamo.socio_id == socio_id)
-    if activos is True:
-        query = query.where(Prestamo.fecha_devolucion.is_(None))  # type: ignore[union-attr]
-    elif activos is False:
-        query = query.where(Prestamo.fecha_devolucion.is_not(None))  # type: ignore[union-attr]
-    return list(session.exec(query).all())
+    return prestamos_repository.listar_por_socio(session, socio_id, activos=activos)

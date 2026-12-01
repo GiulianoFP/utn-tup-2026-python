@@ -1,8 +1,9 @@
 from datetime import date, timedelta
 from fastapi import HTTPException, status
-from sqlmodel import Session, select
+from sqlmodel import Session
 
 from models import Prestamo
+from repositories import prestamos_repository
 from services.libros_service import obtener_libro_o_404
 from services.socios_service import obtener_socio_o_404
 
@@ -30,12 +31,9 @@ def registrar_prestamo(session: Session, socio_id: int, libro_id: int) -> Presta
         )
 
     # Regla 1: Máximo 3 préstamos activos -> 409
-    prestamos_activos = session.exec(
-        select(Prestamo).where(
-            Prestamo.socio_id == socio_id,
-            Prestamo.fecha_devolucion.is_(None),  # type: ignore[union-attr]
-        )
-    ).all()
+    prestamos_activos = prestamos_repository.listar_por_socio(
+        session, socio_id, activos=True
+    )
     if len(prestamos_activos) >= MAX_PRESTAMOS_ACTIVOS:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -54,15 +52,11 @@ def registrar_prestamo(session: Session, socio_id: int, libro_id: int) -> Presta
     )
     libro.stock -= 1
 
-    session.add(prestamo)
-    session.add(libro)
-    session.commit()
-    session.refresh(prestamo)
-    return prestamo
+    return prestamos_repository.guardar_prestamo_y_libro(session, prestamo, libro)
 
 
 def registrar_devolucion(session: Session, prestamo_id: int) -> Prestamo:
-    prestamo = session.get(Prestamo, prestamo_id)
+    prestamo = prestamos_repository.obtener_por_id(session, prestamo_id)
     if not prestamo:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -85,8 +79,4 @@ def registrar_devolucion(session: Session, prestamo_id: int) -> Prestamo:
     libro = obtener_libro_o_404(session, prestamo.libro_id)
     libro.stock += 1
 
-    session.add(prestamo)
-    session.add(libro)
-    session.commit()
-    session.refresh(prestamo)
-    return prestamo
+    return prestamos_repository.guardar_prestamo_y_libro(session, prestamo, libro)
