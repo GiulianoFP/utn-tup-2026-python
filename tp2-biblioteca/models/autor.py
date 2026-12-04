@@ -31,3 +31,4 @@ class AutorUpdate(SQLModel):
 
 class AutorRead(AutorBase):
     id: int
+    
